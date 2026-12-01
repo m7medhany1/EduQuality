@@ -1,0 +1,266 @@
+# EduQuality — Phase 1 Plan (PLAN mode)
+
+> Status: planning only. No implementation starts until approval.
+> Repository inspected: see section 0. Nothing existing will be overwritten.
+
+---
+
+## 0. Repository Inspection (github.com/m7medhany1/EduQuality)
+
+| Item | Finding |
+|---|---|
+| Visibility | Public |
+| Default branch | `main` (only branch seen) |
+| Commits | 1 |
+| Files | `README.md` only (contains just the title "EduQuality") |
+| Description / topics / releases | None |
+| Existing code, CI, devcontainer, docs | None |
+
+**Conclusions**
+- Empty greenfield repo; no existing work to preserve except `README.md`.
+- `README.md` will be **extended, not replaced** (existing title kept).
+- All work goes on feature branches (`feature/phase-2-scaffold`), never directly on `main`.
+- Inspection was read-only through the public web page. I cannot push or open PRs from this session, so commits will be prepared as files/patches for you to apply in Codespaces unless you give another route.
+
+---
+
+## 1. Architecture Document
+
+### 1.1 Style
+Modular monolith in C++20. One Drogon process, internally split into 16 independent modules behind interfaces. Can be split into services later if needed for SaaS scale.
+
+### 1.2 Layers (per module)
+```
+HTTP Controller  ->  Service (business rules)  ->  Repository (SQL)  ->  PostgreSQL
+      |                    |
+   DTO + validation     Policy (RBAC) / AuditLogger / AIProvider
+```
+- **Controller**: routing, JSON parsing, auth filter, no business logic.
+- **Service**: rules, transactions, authorization policy checks.
+- **Repository**: parameterized SQL only (no string concatenation).
+- **Domain**: plain C++ structs, no framework dependency (easy to unit test).
+
+### 1.3 Cross-cutting components
+| Component | Responsibility |
+|---|---|
+| AuthFilter | Verify JWT signature, expiry, load roles |
+| PermissionFilter | Server-side RBAC check per route |
+| RateLimiter | Per-IP and per-user limits (stricter on /auth) |
+| ErrorMapper | Safe error JSON, no internals leaked |
+| AuditLogger | Append-only audit_logs for sensitive actions |
+| Config | Environment-variable loader, fails fast on missing secrets |
+| I18n | Message catalogs (ar, en) for API messages and UI strings |
+
+### 1.4 AI layer
+```
+AIService (Assistant / Recommender / QualityAnalyzer / Analytics)
+        |
+   AIProvider (abstract)
+        |-- OpenAICompatibleProvider  (first real adapter)
+        |-- NullProvider -> returns "AI_UNAVAILABLE" (no faking)
+```
+- Keys only from environment variables, backend only.
+- Assistant uses retrieval over **authorized** resources only (enrolled courses). Answers must cite the resource used; if no context, it says so.
+- Recommendations and analytics are **deterministic, SQL/C++ computed from real data** (weak-topic scoring); the LLM only phrases explanations.
+- AI never writes `final_score` or overrides teacher-approved grades.
+
+### 1.5 Assessment flow
+```
+Attempt submitted
+  -> auto-gradable questions graded -> automatic_score
+  -> essay questions -> review_task created
+Teacher reviews (rubric + feedback) -> human_score
+  -> approval -> final_score = automatic_score + human_score (configured weights)
+  -> review history stored; AI feedback is only a draft shown to the teacher
+```
+`final_score` is computed only after all review tasks are approved. Approved grades are immutable except through a new audited review.
+
+### 1.6 Frontend
+- C++20 -> WebAssembly (Emscripten). Thin HTML shell + CSS (variables, logical properties for RTL).
+- WASM app: router, state store, API client (fetch via Emscripten), view components, i18n.
+- Mobile-first layouts, bottom navigation on mobile, sidebar on desktop.
+- Language and direction stored in localStorage; `dir` and `lang` set on `<html>`.
+- No JWT secrets in frontend; token held in memory + httpOnly refresh cookie.
+
+### 1.7 Auth design
+- Passwords: Argon2id (libsodium).
+- Access JWT (15 min, HS256 or RS256) + refresh token (rotating, hashed in DB).
+- Roles loaded from `user_roles`; permissions mapped from roles.
+
+---
+
+## 2. Database ER Diagram
+
+```mermaid
+erDiagram
+  users ||--o{ user_roles : has
+  roles ||--o{ user_roles : grants
+  users ||--o{ courses : teaches
+  courses ||--o{ enrollments : has
+  users ||--o{ enrollments : enrolls
+  courses ||--o{ resources : contains
+  courses ||--o{ quizzes : has
+  quizzes ||--o{ questions : includes
+  questions ||--o{ question_options : has
+  quizzes ||--o{ attempts : receives
+  users ||--o{ attempts : makes
+  attempts ||--o{ answers : contains
+  questions ||--o{ answers : answered_by
+  attempts ||--|| assessment_results : yields
+  answers ||--o{ review_tasks : triggers
+  review_tasks ||--o{ human_reviews : resolved_by
+  users ||--o{ ai_conversations : opens
+  ai_conversations ||--o{ ai_messages : has
+  users ||--o{ recommendations : receives
+  courses ||--o{ quality_reports : evaluated_in
+  quality_criteria ||--o{ quality_reports : measured_by
+  users ||--o{ notifications : gets
+  users ||--o{ audit_logs : performs
+```
+
+### 2.1 Key table notes
+- All PKs `UUID` (`gen_random_uuid()`), `created_at`, `updated_at` timestamps.
+- `users.email` unique (citext), `password_hash` only.
+- `enrollments` unique `(course_id, student_id)`.
+- `questions.type` enum: `mcq`, `true_false`, `exact`, `essay`; `topic` column for weak-topic analysis.
+- `assessment_results`: `automatic_score`, `human_score`, `final_score`, `status`.
+- `human_reviews`: reviewer, rubric scores (JSONB), feedback, approved_at; rows are append-only (history).
+- `recommendations`: status + outcome fields (shown, opened, improved).
+- `audit_logs`: actor, action, entity, before/after (JSONB), ip; no UPDATE/DELETE grants.
+- Indexes on all FKs plus `(student_id, course_id)`, `(quiz_id, student_id)`, `audit_logs(created_at)`.
+- Migrations: `database/migrations/0001_init.sql` ... forward-only, versioned, applied in a transaction.
+
+---
+
+## 3. Folder Structure
+
+```
+eduquality/
+├── backend/
+│   ├── CMakeLists.txt
+│   ├── src/
+│   │   ├── main.cc
+│   │   ├── core/            (config, errors, i18n, logging)
+│   │   ├── security/        (jwt, hashing, rbac, rate_limit)
+│   │   ├── modules/
+│   │   │   ├── auth/ users/ permissions/ courses/ enrollments/
+│   │   │   ├── resources/ quizzes/ question_bank/ assessment/
+│   │   │   ├── review/ ai_assistant/ recommendations/
+│   │   │   ├── quality_analytics/ notifications/ reporting/ audit/
+│   │   └── ai/              (AIProvider, adapters, retrieval)
+│   └── include/
+├── frontend/
+│   ├── CMakeLists.txt       (Emscripten toolchain)
+│   ├── src/                 (app, router, api, components, views, i18n)
+│   └── web/                 (index.html, css, manifest)
+├── database/
+│   ├── migrations/
+│   ├── seeds/
+│   └── schema.md
+├── tests/
+│   ├── unit/                (GoogleTest)
+│   └── integration/         (API + DB, ephemeral Postgres)
+├── docs/                    (architecture.md, database.md, api.md, requirements.md)
+├── docker/                  (Dockerfile.backend, Dockerfile.frontend, compose.yml)
+├── .github/workflows/       (ci.yml, security.yml)
+├── .devcontainer/           (devcontainer.json, Dockerfile)
+├── README.md
+├── CLAUDE.md
+├── CMakeLists.txt
+├── .env.example
+└── .gitignore
+```
+
+---
+
+## 4. Technology and Dependency Decisions
+
+| Area | Decision | Reason |
+|---|---|---|
+| Language | C++20, GCC 12+/Clang 15+ | Required |
+| Web framework | Drogon | Required; async, filters, built-in PG client |
+| DB access | Drogon ORM/DbClient (parameterized) | Fewer deps than libpqxx; async |
+| Build | CMake + vcpkg or Conan | Reproducible dependencies |
+| Hashing | libsodium (Argon2id) | Modern, audited |
+| JWT | jwt-cpp | Header-only, maintained |
+| JSON | Drogon's jsoncpp | Already bundled |
+| Tests | GoogleTest + Drogon test + Testcontainers-style compose Postgres | Unit + integration |
+| Frontend | Emscripten + C++20 | Required (no JS frameworks) |
+| CI | GitHub Actions | Required |
+| Container | Docker + Compose | Dev parity |
+| Static analysis | clang-tidy, cppcheck, ASan/UBSan in CI | Security and quality |
+
+**Decision (ADR-001) — APPROVED:** see section 4.1.
+
+### 4.1 ADR-001: Emscripten-generated JavaScript glue (Approved)
+
+- **Status:** Approved by the project owner.
+- **Decision:** Emscripten may generate a small JavaScript loader file automatically to load and run the WebAssembly module.
+- **Condition:** All application functionality and logic remain in C++20. JavaScript is not used for business logic or core data processing.
+- **Allowed:** the Emscripten-generated loader; a minimal `index.html` shell; `emscripten::val` / `EM_ASM` calls written from C++ only where the browser API requires it.
+- **Not allowed:** hand-written JavaScript for validation, grading, state management, data transformation, API orchestration, or any business rule.
+- **Enforcement:** CI check that fails if hand-written `.js`/`.ts` files appear under `frontend/` (the generated loader is excluded as a build artifact).
+- **Consequence:** the "no other application language" rule in the master prompt is satisfied.
+
+---
+
+## 5. Implementation Roadmap
+
+| Phase | Deliverable | Verification |
+|---|---|---|
+| 1 | This plan, ER diagram, roadmap | Your approval |
+| 2 | Folder structure, devcontainer, CMake, hello-world Drogon server + WASM hello | `cmake --build` passes, CI green |
+| 3 | PostgreSQL integration, migrations runner, seed data | Migrations apply on clean DB; repo tests pass |
+| 4 | Auth (register/login/refresh), JWT, RBAC filters, rate limit, audit | Unit + API tests, negative authz tests |
+| 5 | Student/teacher/admin base APIs and dashboards data | Role-matrix tests |
+| 6 | Courses, resources, quizzes, question bank, auto-grading, human review | Grading unit tests, review flow integration test |
+| 7 | AI provider adapter, assistant, recommendations, quality metrics | Provider mocked in tests; metrics documented |
+| 8 | Bilingual responsive WASM UI, RTL | Manual + screenshot checks on mobile/desktop |
+| 9 | Full test suite, security checks, docs, deployment config | CI green, checklist complete |
+
+Each phase: build, test, fix, update docs, summarize, commit on `feature/phase-N-*`. No pushes to `main`.
+
+---
+
+## 6. Risk Assessment
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Full WASM frontend in C++ is slow to build, large bundles, harder accessibility | High | Keep UI thin, semantic HTML rendered from C++, performance budget, early Phase 2 spike |
+| Arabic RTL and text shaping in WASM | Medium | Use browser DOM for text (not canvas) so the browser handles shaping/RTL |
+| Dependency management in C++ (Drogon, libsodium, jwt-cpp) | Medium | vcpkg manifest + pinned versions, cached in CI |
+| AI hallucination / cost / privacy | High | Retrieval-only answers with citations, permission-filtered context, rate limits, clear "unavailable" state |
+| Authorization bugs leaking student data | High | Central policy layer, negative tests for every route |
+| Grade integrity (AI overriding teachers) | High | Separate score fields, DB constraints, audited approvals |
+| Scope too large for MVP | High | Strict phase gates; defer non-MVP polish |
+| Secrets leakage | High | `.env.example` only, secret scanning in CI, pre-commit hook |
+| Codespaces resource limits for C++ builds | Medium | ccache, prebuilt devcontainer image, `-j` limits |
+
+---
+
+## 7. MVP Acceptance Checklist
+
+- [ ] Student, teacher, admin roles work end to end
+- [ ] Authentication (login, refresh, logout) works
+- [ ] PostgreSQL integration and migrations work
+- [ ] Courses and enrollments work
+- [ ] Quizzes, auto-grading, and scoring work
+- [ ] Human review works with rubrics and history
+- [ ] Arabic (RTL) and English (LTR) work with persistence
+- [ ] Mobile and desktop layouts usable
+- [ ] Real AI provider adapter implemented; unavailable state when unconfigured
+- [ ] Recommendations derived from real performance data
+- [ ] Quality reports use documented metrics
+- [ ] RBAC enforced server-side with tests
+- [ ] Audit logging verified
+- [ ] All tests pass in CI
+- [ ] Build and deployment instructions documented
+- [ ] No secrets in repository
+
+---
+
+## Awaiting Approval
+
+1. Approve (or change) the architecture and technology decisions.
+2. ~~Emscripten JS glue question~~ — approved (ADR-001, section 4.1).
+3. ~~Repository inspection~~ — done (section 0). **Phase 2 starts only after your explicit approval.**
