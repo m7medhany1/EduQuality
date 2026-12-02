@@ -36,3 +36,20 @@ a{color:var(--brand)}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:var(--radius);overflow:hidden}
 th,td{padding:12px 14px;text-align:start;border-bottom:1px solid rgba(128,128,128,.2);white-space:nowrap}
 th{background:rgba(47,91,234,.08)}
+
+/* ---- Phase 3: courses, exams ---- */
+.cards.left{justify-items:stretch;text-align:start}
+.card.course{font-size:1rem;text-align:start}
+.card.course h3{margin:0 0 6px;font-size:1.15rem}
+.card.big{font-size:1.4rem;margin:16px 0}
+.panel{background:var(--card);border-radius:var(--radius);padding:14px 18px;margin:16px 0;box-shadow:0 4px 18px rgba(0,0,0,.07)}
+.panel summary{cursor:pointer;font-weight:700}
+.stack{display:grid;gap:12px;margin-top:12px}
+textarea{padding:11px 12px;border-radius:10px;border:1.5px solid #c5cee0;font:inherit;background:var(--bg);color:var(--fg);resize:vertical}
+.qcard{background:var(--card);border-radius:var(--radius);padding:16px 18px;margin:12px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);text-align:start}
+.qhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;background:rgba(128,128,128,.18);font-size:.85rem}
+.badge.ok{background:#e1f6e8;color:#14612f}
+.opt{display:flex;gap:8px;align-items:center;font-weight:400;padding:6px 0}
+.opt input{width:auto}
+h2{margin-top:28px}

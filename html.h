@@ -72,6 +72,7 @@ inline std::string tr(const std::string &lang, const std::string &key) {
         {"msg_invalid", {"طلب غير صالح", "Invalid request"}},
         {"forbidden", {"ليس لديك صلاحية للوصول إلى هذه الصفحة", "You do not have permission to view this page"}},
         {"back", {"رجوع", "Back"}},
+        {"courses", {"المقررات", "Courses"}},
     };
     auto it = D.find(key);
     if (it == D.end()) return key;
@@ -88,6 +89,7 @@ inline std::string layout(const PageCtx &c, const std::string &title, const std:
     h += "<title>" + esc(title) + " | EduQuality</title><link rel=\"stylesheet\" href=\"/css/style.css\"></head><body>";
     h += "<header class=\"nav\"><a class=\"brand\" href=\"/\">EduQuality</a><nav class=\"links\">";
     if (c.loggedIn) {
+        h += "<a class=\"btn ghost\" href=\"/courses\">" + tr(lang, "courses") + "</a>";
         h += "<a class=\"btn ghost\" href=\"/dashboard\">" + tr(lang, "dashboard") + "</a>";
         h += "<form class=\"inline\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf\" value=\"" +
              esc(c.csrf) + "\"><button class=\"btn ghost\" type=\"submit\">" + tr(lang, "logout") + "</button></form>";
@@ -148,10 +150,11 @@ inline std::string dashboardPage(const PageCtx &c, const std::string &name, cons
     std::string b = "<main class=\"wrap\"><h1>" + tr(c.lang, "welcome") + "، " + esc(name) + "</h1>";
     b += "<p class=\"muted\">" + tr(c.lang, "your_role") + ": <strong>" + tr(c.lang, role) + "</strong></p><div class=\"cards\">";
     if (role == "student") {
-        b += "<div class=\"card\">📝<h3>" + tr(c.lang, "student_desc") + "</h3><small>" + tr(c.lang, "soon") + "</small></div>";
+        b += "<a class=\"card link\" href=\"/courses\">📝<h3>" + tr(c.lang, "student_desc") + "</h3></a>";
     } else if (role == "teacher") {
-        b += "<div class=\"card\">📚<h3>" + tr(c.lang, "teacher_desc") + "</h3><small>" + tr(c.lang, "soon") + "</small></div>";
+        b += "<a class=\"card link\" href=\"/courses\">📚<h3>" + tr(c.lang, "teacher_desc") + "</h3></a>";
     } else if (role == "admin") {
+        b += "<a class=\"card link\" href=\"/courses\">📚<h3>" + tr(c.lang, "courses") + "</h3></a>";
         b += "<a class=\"card link\" href=\"/admin/users\">👥<h3>" + tr(c.lang, "manage_users") + "</h3></a>";
         b += "<div class=\"card\">📊<h3>" + tr(c.lang, "admin_desc") + "</h3><small>" + tr(c.lang, "soon") + "</small></div>";
     }

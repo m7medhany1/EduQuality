@@ -1,0 +1,382 @@
+// Phase 3 pages: courses, assessments, questions, taking an exam, results. No Drogon dependency.
+#pragma once
+#include <cctype>
+#include <cstdio>
+
+#include "html.h"
+
+namespace eq {
+
+struct CourseRow {
+    long long id = 0;
+    std::string code, titleAr, titleEn, teacher, description;
+    bool enrolled = false;
+};
+struct AssessRow {
+    long long id = 0;
+    std::string title;
+    int duration = 0;
+    bool published = false;
+    long long nq = 0;
+    bool submitted = false;
+};
+struct QuestionRow {
+    long long id = 0;
+    std::string type, body, correct, rubric;
+    std::vector<std::string> options;
+    double maxScore = 1;
+};
+struct ResultRow {
+    QuestionRow q;
+    std::string answer;
+    bool hasScore = false;
+    double score = 0;
+};
+struct SubRow {
+    std::string name, email, status;
+    double score = 0;
+    long long pending = 0;
+};
+
+inline std::string fmtNum(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.2f", v);
+    std::string s = buf;
+    if (s.find('.') != std::string::npos) {
+        while (!s.empty() && s.back() == '0') s.pop_back();
+        if (!s.empty() && s.back() == '.') s.pop_back();
+    }
+    return s;
+}
+
+inline std::string tr3(const std::string &lang, const std::string &key) {
+    static const std::unordered_map<std::string, std::pair<std::string, std::string>> D = {
+        {"new_course", {"إنشاء مقرر جديد", "Create a new course"}},
+        {"course_code", {"رمز المقرر (حروف إنجليزية وأرقام)", "Course code (letters and digits)"}},
+        {"title_ar", {"عنوان المقرر بالعربية", "Course title (Arabic)"}},
+        {"title_en", {"عنوان المقرر بالإنجليزية", "Course title (English)"}},
+        {"description", {"الوصف", "Description"}},
+        {"create", {"إنشاء", "Create"}},
+        {"enroll", {"سجّل في المقرر", "Enroll"}},
+        {"enrolled", {"مسجّل", "Enrolled"}},
+        {"open", {"فتح", "Open"}},
+        {"no_items", {"لا يوجد شيء هنا بعد", "Nothing here yet"}},
+        {"instructor", {"المدرس", "Instructor"}},
+        {"assessments", {"الاختبارات", "Assessments"}},
+        {"new_assessment", {"إنشاء اختبار جديد", "Create a new assessment"}},
+        {"title", {"العنوان", "Title"}},
+        {"duration_min", {"المدة بالدقائق (اختياري)", "Duration in minutes (optional)"}},
+        {"minutes", {"دقيقة", "min"}},
+        {"threshold", {"حد الثقة للمراجعة البشرية (0.5 - 1)", "Confidence threshold for human review (0.5 - 1)"}},
+        {"published", {"منشور", "Published"}},
+        {"draft", {"مسودة", "Draft"}},
+        {"publish", {"نشر للطلاب", "Publish to students"}},
+        {"unpublish", {"إلغاء النشر", "Unpublish"}},
+        {"questions", {"الأسئلة", "Questions"}},
+        {"question_count", {"عدد الأسئلة", "Questions"}},
+        {"add_question", {"إضافة سؤال", "Add a question"}},
+        {"q_type", {"نوع السؤال", "Question type"}},
+        {"q_body", {"نص السؤال", "Question text"}},
+        {"q_options", {"الخيارات (خيار في كل سطر، من 2 إلى 8)", "Options (one per line, 2 to 8)"}},
+        {"q_correct", {"الإجابة الصحيحة", "Correct answer"}},
+        {"q_correct_hint", {"اختيار متعدد: رقم الخيار الصحيح. صح/خطأ: true أو false. قصير: الإجابات المقبولة مفصولة بـ | . مقالي: إجابة نموذجية اختيارية", "Multiple choice: number of the correct option. True/False: true or false. Short: accepted answers separated by | . Essay: optional model answer"}},
+        {"q_rubric", {"معايير التصحيح (للمقالي)", "Grading rubric (essays)"}},
+        {"q_max", {"الدرجة", "Points"}},
+        {"points", {"درجة", "pts"}},
+        {"type_mcq", {"اختيار متعدد", "Multiple choice"}},
+        {"type_true_false", {"صح / خطأ", "True / False"}},
+        {"type_short", {"إجابة قصيرة", "Short answer"}},
+        {"type_essay", {"مقالي", "Essay"}},
+        {"true", {"صح", "True"}},
+        {"false", {"خطأ", "False"}},
+        {"manage", {"إدارة", "Manage"}},
+        {"take", {"ابدأ الاختبار", "Start"}},
+        {"view_result", {"عرض النتيجة", "View result"}},
+        {"submit_answers", {"تسليم الإجابات", "Submit answers"}},
+        {"results", {"النتائج", "Results"}},
+        {"student_name", {"الطالب", "Student"}},
+        {"score", {"الدرجة", "Score"}},
+        {"status", {"الحالة", "Status"}},
+        {"st_submitted", {"بانتظار المراجعة", "Awaiting review"}},
+        {"st_graded", {"تم التصحيح", "Graded"}},
+        {"pending", {"بانتظار المراجعة", "Pending review"}},
+        {"pending_count", {"أسئلة بانتظار المراجعة", "questions pending review"}},
+        {"your_answer", {"إجابتك", "Your answer"}},
+        {"no_answer", {"(بدون إجابة)", "(no answer)"}},
+        {"total", {"المجموع", "Total"}},
+        {"correct_is", {"الإجابة الصحيحة", "Correct answer"}},
+        {"back_course", {"العودة إلى المقرر", "Back to course"}},
+        {"back_assess", {"العودة إلى الاختبار", "Back to assessment"}},
+        {"has_submissions", {"تم تسليم هذا الاختبار من طلاب", "Students have submitted this assessment"}},
+        {"submissions", {"تسليمات الطلاب", "Student submissions"}},
+        {"open_note", {"الوقت المحدد للاختبار للإرشاد فقط في هذه النسخة", "The duration is advisory in this version"}},
+        {"msg_created", {"تم الإنشاء", "Created"}},
+        {"msg_enrolled", {"تم تسجيلك في المقرر", "You are enrolled"}},
+        {"msg_saved", {"تم الحفظ", "Saved"}},
+        {"msg_published", {"تم النشر", "Published"}},
+        {"msg_unpublished", {"تم إلغاء النشر", "Unpublished"}},
+        {"msg_exists", {"هذا الرمز مستخدم من قبل", "That code is already used"}},
+        {"msg_need_question", {"أضف سؤالًا واحدًا على الأقل قبل النشر", "Add at least one question before publishing"}},
+        {"msg_locked", {"لا يمكن التعديل: الاختبار منشور أو توجد تسليمات", "Cannot change: the assessment is published or has submissions"}},
+        {"msg_enroll_first", {"سجّل في المقرر أولًا", "Please enroll in the course first"}},
+    };
+    auto it = D.find(key);
+    if (it == D.end()) return tr(lang, key);
+    return lang == "en" ? it->second.second : it->second.first;
+}
+
+inline std::string msgBox(const std::string &lang, const std::string &code) {
+    if (code.empty()) return "";
+    static const char *okCodes[] = {"created", "enrolled", "saved", "published", "unpublished"};
+    bool ok = false;
+    for (const char *c : okCodes)
+        if (code == c) ok = true;
+    const std::string key = "msg_" + code;
+    std::string text = tr3(lang, key);
+    if (text == key) {  // unknown code from the URL: never echo it
+        text = tr3(lang, "msg_invalid");
+        ok = false;
+    }
+    return std::string("<div class=\"alert ") + (ok ? "ok" : "err") + "\">" + text + "</div>";
+}
+
+inline std::string csrfField(const PageCtx &c) {
+    return "<input type=\"hidden\" name=\"csrf\" value=\"" + esc(c.csrf) + "\">";
+}
+inline std::string lab(const std::string &text, const std::string &input) {
+    return "<label>" + text + input + "</label>";
+}
+inline const std::string &courseTitle(const PageCtx &c, const CourseRow &r) {
+    return c.lang == "en" ? r.titleEn : r.titleAr;
+}
+inline int toIndex(const std::string &s) {
+    if (s.empty() || s.size() > 3) return -1;
+    for (unsigned char ch : s)
+        if (!std::isdigit(ch)) return -1;
+    return std::stoi(s);
+}
+inline std::string typeLabel(const PageCtx &c, const std::string &t) { return tr3(c.lang, "type_" + t); }
+
+inline std::string answerDisplay(const PageCtx &c, const QuestionRow &q, const std::string &ans) {
+    if (ans.empty()) return tr3(c.lang, "no_answer");
+    if (q.type == "mcq") {
+        int i = toIndex(ans);
+        if (i >= 0 && static_cast<size_t>(i) < q.options.size()) return esc(q.options[i]);
+        return esc(ans);
+    }
+    if (q.type == "true_false") return ans == "true" ? tr3(c.lang, "true") : tr3(c.lang, "false");
+    return esc(ans);
+}
+
+inline std::string correctDisplay(const PageCtx &c, const QuestionRow &q) {
+    if (q.type == "mcq") {
+        int i = toIndex(q.correct);
+        if (i >= 0 && static_cast<size_t>(i) < q.options.size()) return esc(q.options[i]);
+        return "";
+    }
+    if (q.type == "true_false") return q.correct == "true" ? tr3(c.lang, "true") : tr3(c.lang, "false");
+    return esc(q.correct);
+}
+
+// ---------------- Courses list ----------------
+inline std::string coursesPage(const PageCtx &c, bool isStudent, bool canCreate,
+                               const std::vector<CourseRow> &rows, const std::string &msg) {
+    std::string b = "<main class=\"wrap\"><h1>" + tr3(c.lang, "courses") + "</h1>" + msgBox(c.lang, msg);
+    if (canCreate) {
+        b += "<details class=\"panel\"><summary>" + tr3(c.lang, "new_course") + "</summary>";
+        b += "<form method=\"post\" action=\"/courses/new\" class=\"stack\">" + csrfField(c);
+        b += lab(tr3(c.lang, "course_code"), "<input name=\"code\" required minlength=\"2\" maxlength=\"20\" pattern=\"[A-Za-z0-9-]{2,20}\">");
+        b += lab(tr3(c.lang, "title_ar"), "<input name=\"title_ar\" required maxlength=\"120\">");
+        b += lab(tr3(c.lang, "title_en"), "<input name=\"title_en\" required maxlength=\"120\">");
+        b += lab(tr3(c.lang, "description"), "<textarea name=\"description\" maxlength=\"1000\" rows=\"3\"></textarea>");
+        b += "<button class=\"btn\" type=\"submit\">" + tr3(c.lang, "create") + "</button></form></details>";
+    }
+    if (rows.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "no_items") + "</p>";
+    b += "<div class=\"cards left\">";
+    for (const auto &r : rows) {
+        b += "<div class=\"card course\"><h3>" + esc(courseTitle(c, r)) + "</h3><p class=\"muted\">" + esc(r.code) + " · " +
+             tr3(c.lang, "instructor") + ": " + esc(r.teacher) + "</p>";
+        b += "<a class=\"btn small\" href=\"/course?id=" + std::to_string(r.id) + "\">" + tr3(c.lang, "open") + "</a> ";
+        if (isStudent && !r.enrolled) {
+            b += "<form class=\"inline\" method=\"post\" action=\"/courses/enroll\">" + csrfField(c) +
+                 "<input type=\"hidden\" name=\"course_id\" value=\"" + std::to_string(r.id) +
+                 "\"><button class=\"btn small ghost\" type=\"submit\">" + tr3(c.lang, "enroll") + "</button></form>";
+        } else if (isStudent) {
+            b += "<span class=\"badge ok\">" + tr3(c.lang, "enrolled") + "</span>";
+        }
+        b += "</div>";
+    }
+    b += "</div></main>";
+    return layout(c, tr3(c.lang, "courses"), b);
+}
+
+// ---------------- One course ----------------
+inline std::string coursePage(const PageCtx &c, const CourseRow &course, const std::vector<AssessRow> &as,
+                              bool isManager, bool isStudent, bool enrolled, const std::string &msg) {
+    const std::string cid = std::to_string(course.id);
+    std::string b = "<main class=\"wrap\"><h1>" + esc(courseTitle(c, course)) + "</h1>" + msgBox(c.lang, msg);
+    b += "<p class=\"muted\">" + esc(course.code) + " · " + tr3(c.lang, "instructor") + ": " + esc(course.teacher) + "</p>";
+    if (!course.description.empty()) b += "<p>" + esc(course.description) + "</p>";
+    if (isStudent && !enrolled) {
+        b += "<form method=\"post\" action=\"/courses/enroll\">" + csrfField(c) + "<input type=\"hidden\" name=\"course_id\" value=\"" + cid +
+             "\"><button class=\"btn\" type=\"submit\">" + tr3(c.lang, "enroll") + "</button></form></main>";
+        return layout(c, courseTitle(c, course), b);
+    }
+    if (isManager) {
+        b += "<details class=\"panel\"><summary>" + tr3(c.lang, "new_assessment") + "</summary>";
+        b += "<form method=\"post\" action=\"/assessments/new\" class=\"stack\">" + csrfField(c) +
+             "<input type=\"hidden\" name=\"course_id\" value=\"" + cid + "\">";
+        b += lab(tr3(c.lang, "title"), "<input name=\"title\" required maxlength=\"200\">");
+        b += lab(tr3(c.lang, "duration_min"), "<input name=\"duration\" type=\"number\" min=\"1\" max=\"600\">");
+        b += lab(tr3(c.lang, "threshold"), "<input name=\"threshold\" type=\"number\" step=\"0.01\" min=\"0.5\" max=\"1\" value=\"0.75\">");
+        b += "<button class=\"btn\" type=\"submit\">" + tr3(c.lang, "create") + "</button></form></details>";
+    }
+    b += "<h2>" + tr3(c.lang, "assessments") + "</h2>";
+    if (as.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "no_items") + "</p>";
+    else {
+        b += "<div class=\"scroll\"><table><thead><tr><th>" + tr3(c.lang, "title") + "</th><th>" + tr3(c.lang, "question_count") +
+             "</th><th>" + tr3(c.lang, "minutes") + "</th><th>" + tr3(c.lang, "status") + "</th><th></th></tr></thead><tbody>";
+        for (const auto &a : as) {
+            const std::string aid = std::to_string(a.id);
+            b += "<tr><td>" + esc(a.title) + "</td><td>" + std::to_string(a.nq) + "</td><td>" +
+                 (a.duration > 0 ? std::to_string(a.duration) : "-") + "</td><td>";
+            if (isManager) b += std::string("<span class=\"badge ") + (a.published ? "ok" : "") + "\">" + tr3(c.lang, a.published ? "published" : "draft") + "</span>";
+            else if (a.submitted) b += "<span class=\"badge ok\">" + tr3(c.lang, "st_graded") + "</span>";
+            b += "</td><td>";
+            if (isManager) {
+                b += "<a class=\"btn small\" href=\"/assessment/manage?id=" + aid + "\">" + tr3(c.lang, "manage") + "</a> ";
+                b += "<a class=\"btn small ghost\" href=\"/assessment/submissions?id=" + aid + "\">" + tr3(c.lang, "results") + "</a>";
+            } else if (a.submitted) {
+                b += "<a class=\"btn small ghost\" href=\"/result?id=" + aid + "\">" + tr3(c.lang, "view_result") + "</a>";
+            } else {
+                b += "<a class=\"btn small\" href=\"/assessment?id=" + aid + "\">" + tr3(c.lang, "take") + "</a>";
+            }
+            b += "</td></tr>";
+        }
+        b += "</tbody></table></div>";
+    }
+    b += "<p><a href=\"/courses\">" + tr3(c.lang, "back") + "</a></p></main>";
+    return layout(c, courseTitle(c, course), b);
+}
+
+// ---------------- Manage assessment (teacher) ----------------
+inline std::string managePage(const PageCtx &c, long long aid, const std::string &title, long long courseId,
+                              bool published, int duration, double thr, long long nsub,
+                              const std::vector<QuestionRow> &qs, const std::string &msg) {
+    const std::string id = std::to_string(aid);
+    std::string b = "<main class=\"wrap\"><h1>" + esc(title) + "</h1>" + msgBox(c.lang, msg);
+    b += "<p class=\"muted\"><span class=\"badge " + std::string(published ? "ok" : "") + "\">" + tr3(c.lang, published ? "published" : "draft") + "</span> · " +
+         tr3(c.lang, "minutes") + ": " + (duration > 0 ? std::to_string(duration) : "-") + " · " + tr3(c.lang, "threshold") + ": " + fmtNum(thr) + "</p>";
+    if (duration > 0) b += "<p class=\"muted\"><small>" + tr3(c.lang, "open_note") + "</small></p>";
+    if (nsub > 0) b += "<div class=\"alert err\">" + tr3(c.lang, "has_submissions") + " (" + std::to_string(nsub) + ")</div>";
+    b += "<form method=\"post\" action=\"/assessments/publish\" class=\"inline\">" + csrfField(c) + "<input type=\"hidden\" name=\"id\" value=\"" + id +
+         "\"><input type=\"hidden\" name=\"publish\" value=\"" + (published ? "false" : "true") + "\"><button class=\"btn\" type=\"submit\">" +
+         tr3(c.lang, published ? "unpublish" : "publish") + "</button></form> ";
+    b += "<a class=\"btn ghost\" href=\"/assessment/submissions?id=" + id + "\">" + tr3(c.lang, "submissions") + "</a>";
+
+    b += "<h2>" + tr3(c.lang, "questions") + " (" + std::to_string(qs.size()) + ")</h2>";
+    if (qs.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "no_items") + "</p>";
+    int n = 0;
+    for (const auto &q : qs) {
+        b += "<div class=\"qcard\"><div class=\"qhead\"><strong>" + std::to_string(++n) + ".</strong> <span class=\"badge\">" + typeLabel(c, q.type) +
+             "</span> <span class=\"badge\">" + fmtNum(q.maxScore) + " " + tr3(c.lang, "points") + "</span></div><p>" + esc(q.body) + "</p>";
+        if (q.type == "mcq") {
+            b += "<ol>";
+            for (const auto &o : q.options) b += "<li>" + esc(o) + "</li>";
+            b += "</ol>";
+        }
+        std::string cd = correctDisplay(c, q);
+        if (!cd.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "correct_is") + ": <strong>" + cd + "</strong></p>";
+        b += "</div>";
+    }
+    if (!published) {
+        b += "<details class=\"panel\" open><summary>" + tr3(c.lang, "add_question") + "</summary>";
+        b += "<form method=\"post\" action=\"/questions/new\" class=\"stack\">" + csrfField(c) + "<input type=\"hidden\" name=\"assessment_id\" value=\"" + id + "\">";
+        std::string sel = "<select name=\"type\">";
+        for (const char *t : {"mcq", "true_false", "short", "essay"}) sel += std::string("<option value=\"") + t + "\">" + typeLabel(c, t) + "</option>";
+        sel += "</select>";
+        b += lab(tr3(c.lang, "q_type"), sel);
+        b += lab(tr3(c.lang, "q_body"), "<textarea name=\"body\" required maxlength=\"2000\" rows=\"3\"></textarea>");
+        b += lab(tr3(c.lang, "q_options"), "<textarea name=\"options\" rows=\"4\" maxlength=\"2000\"></textarea>");
+        b += lab(tr3(c.lang, "q_correct") + "<small>" + tr3(c.lang, "q_correct_hint") + "</small>", "<input name=\"correct\" maxlength=\"500\">");
+        b += lab(tr3(c.lang, "q_rubric"), "<textarea name=\"rubric\" rows=\"2\" maxlength=\"1000\"></textarea>");
+        b += lab(tr3(c.lang, "q_max"), "<input name=\"max_score\" type=\"number\" step=\"0.5\" min=\"0.5\" max=\"100\" value=\"1\" required>");
+        b += "<button class=\"btn\" type=\"submit\">" + tr3(c.lang, "add_question") + "</button></form></details>";
+    }
+    b += "<p><a href=\"/course?id=" + std::to_string(courseId) + "\">" + tr3(c.lang, "back_course") + "</a></p></main>";
+    return layout(c, title, b);
+}
+
+// ---------------- Take assessment (student) ----------------
+inline std::string takePage(const PageCtx &c, long long aid, const std::string &title, int duration,
+                            const std::vector<QuestionRow> &qs) {
+    const std::string id = std::to_string(aid);
+    std::string b = "<main class=\"wrap\"><h1>" + esc(title) + "</h1>";
+    if (duration > 0) b += "<p class=\"muted\">" + tr3(c.lang, "minutes") + ": " + std::to_string(duration) + "</p>";
+    b += "<form method=\"post\" action=\"/assessment/submit\">" + csrfField(c) + "<input type=\"hidden\" name=\"id\" value=\"" + id + "\">";
+    int n = 0;
+    for (const auto &q : qs) {
+        const std::string name = "q_" + std::to_string(q.id);
+        b += "<div class=\"qcard\"><div class=\"qhead\"><strong>" + std::to_string(++n) + ".</strong> <span class=\"badge\">" + fmtNum(q.maxScore) + " " +
+             tr3(c.lang, "points") + "</span></div><p>" + esc(q.body) + "</p>";
+        if (q.type == "mcq") {
+            for (size_t i = 0; i < q.options.size(); ++i)
+                b += "<label class=\"opt\"><input type=\"radio\" name=\"" + name + "\" value=\"" + std::to_string(i) + "\"> " + esc(q.options[i]) + "</label>";
+        } else if (q.type == "true_false") {
+            b += "<label class=\"opt\"><input type=\"radio\" name=\"" + name + "\" value=\"true\"> " + tr3(c.lang, "true") + "</label>";
+            b += "<label class=\"opt\"><input type=\"radio\" name=\"" + name + "\" value=\"false\"> " + tr3(c.lang, "false") + "</label>";
+        } else if (q.type == "short") {
+            b += "<input name=\"" + name + "\" maxlength=\"500\">";
+        } else {
+            b += "<textarea name=\"" + name + "\" rows=\"6\" maxlength=\"10000\"></textarea>";
+        }
+        b += "</div>";
+    }
+    b += "<button class=\"btn\" type=\"submit\">" + tr3(c.lang, "submit_answers") + "</button></form></main>";
+    return layout(c, title, b);
+}
+
+// ---------------- Student result ----------------
+inline std::string resultPage(const PageCtx &c, const std::string &title, const std::vector<ResultRow> &rows) {
+    double earned = 0, total = 0;
+    long long pending = 0;
+    for (const auto &r : rows) {
+        total += r.q.maxScore;
+        if (r.hasScore) earned += r.score;
+        else ++pending;
+    }
+    std::string b = "<main class=\"wrap\"><h1>" + esc(title) + "</h1>";
+    b += "<div class=\"card big\">" + tr3(c.lang, "total") + ": <strong>" + fmtNum(earned) + " / " + fmtNum(total) + "</strong>";
+    if (pending > 0) b += "<br><small class=\"muted\">" + std::to_string(pending) + " " + tr3(c.lang, "pending_count") + "</small>";
+    b += "</div>";
+    int n = 0;
+    for (const auto &r : rows) {
+        b += "<div class=\"qcard\"><div class=\"qhead\"><strong>" + std::to_string(++n) + ".</strong> <span class=\"badge\">" + typeLabel(c, r.q.type) + "</span> ";
+        if (r.hasScore) b += "<span class=\"badge ok\">" + fmtNum(r.score) + " / " + fmtNum(r.q.maxScore) + "</span>";
+        else b += "<span class=\"badge\">" + tr3(c.lang, "pending") + "</span>";
+        b += "</div><p>" + esc(r.q.body) + "</p><p class=\"muted\">" + tr3(c.lang, "your_answer") + ": " + answerDisplay(c, r.q, r.answer) + "</p></div>";
+    }
+    b += "<p><a href=\"/courses\">" + tr3(c.lang, "back") + "</a></p></main>";
+    return layout(c, title, b);
+}
+
+// ---------------- Teacher: submissions of one assessment ----------------
+inline std::string submissionsPage(const PageCtx &c, long long aid, const std::string &title,
+                                   const std::vector<SubRow> &rows, double maxScore) {
+    std::string b = "<main class=\"wrap\"><h1>" + esc(title) + "</h1><h2>" + tr3(c.lang, "submissions") + "</h2>";
+    if (rows.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "no_items") + "</p>";
+    else {
+        b += "<div class=\"scroll\"><table><thead><tr><th>" + tr3(c.lang, "student_name") + "</th><th>" + tr3(c.lang, "email") + "</th><th>" +
+             tr3(c.lang, "score") + "</th><th>" + tr3(c.lang, "status") + "</th></tr></thead><tbody>";
+        for (const auto &r : rows) {
+            b += "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.email) + "</td><td>" + fmtNum(r.score) + " / " + fmtNum(maxScore) + "</td><td>";
+            b += r.pending > 0 ? tr3(c.lang, "st_submitted") + " (" + std::to_string(r.pending) + ")" : tr3(c.lang, "st_graded");
+            b += "</td></tr>";
+        }
+        b += "</tbody></table></div>";
+    }
+    b += "<p><a href=\"/assessment/manage?id=" + std::to_string(aid) + "\">" + tr3(c.lang, "back_assess") + "</a></p></main>";
+    return layout(c, title, b);
+}
+
+}  // namespace eq
