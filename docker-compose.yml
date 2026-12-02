@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: eduquality
+      POSTGRES_USER: eduquality
+      POSTGRES_PASSWORD: eduquality
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eduquality"]
+      interval: 5s
+      retries: 10
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DB_HOST: db
+      DB_NAME: eduquality
+      DB_USER: eduquality
+      DB_PASSWORD: eduquality
+    ports: ["8080:8080"]
+volumes:
+  pgdata:
