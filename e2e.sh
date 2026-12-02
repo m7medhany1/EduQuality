@@ -74,6 +74,46 @@ S=$(curl -s -b "$J/a" "$BASE/assessment/submissions?id=$AID")
 grep -q "$EMAIL" <<<"$S" || fail "submission not listed for teacher"
 grep -q '3 / 4' <<<"$S" || fail "teacher score view"
 
+# --- Phase 4: human review queue ---
+Q=$(curl -s -b "$J/a" "$BASE/reviews")
+GID=$(grep -o '/review?id=[0-9]*' <<<"$Q" | head -1 | sed 's/.*=//')
+[ -n "$GID" ] || fail "the essay should be waiting in the review queue"
+[ "$(code -b "$J/a" "$BASE/review?id=$GID")" = 200 ] || fail "review page"
+[ "$(code -b "$J/s" "$BASE/reviews")" = 403 ] || fail "student must get 403 on /reviews"
+[ "$(code -b "$J/s" "$BASE/review?id=$GID")" = 403 ] || fail "student must get 403 on /review"
+L=$(post "$J/a" --data-urlencode "csrf=$TA" --data-urlencode "grade_id=$GID" --data-urlencode "final_score=99" "$BASE/review/submit")
+grep -q 'msg=invalid' <<<"$L" || fail "out-of-range review score must be rejected: $L"
+L=$(post "$J/a" --data-urlencode "csrf=$TA" --data-urlencode "grade_id=$GID" --data-urlencode "final_score=0.5" --data-urlencode "notes=Good start" "$BASE/review/submit")
+grep -q 'msg=reviewed' <<<"$L" || fail "review submit: $L"
+R=$(curl -s -b "$J/s" "$BASE/result?id=$AID")
+grep -q '3.5 / 4' <<<"$R" || fail "score after review should be 3.5 / 4"
+grep -q 'Good start' <<<"$R" || fail "teacher notes should be visible to the student"
+L=$(post "$J/a" --data-urlencode "csrf=$TA" --data-urlencode "grade_id=$GID" --data-urlencode "final_score=1" "$BASE/review/submit")
+grep -q 'msg=invalid' <<<"$L" || fail "an already reviewed grade must not be reviewed twice: $L"
+Q=$(curl -s -b "$J/a" "$BASE/reviews")
+grep -q "/review?id=$GID" <<<"$Q" && fail "a reviewed item must leave the queue"
+
+# --- Phase 4: student dispute ---
+DG=$(grep -o 'name="grade_id" value="[0-9]*"' <<<"$R" | head -1 | sed 's/[^0-9]//g')
+[ -n "$DG" ] || fail "dispute form is missing on the result page"
+L=$(post "$J/s" --data-urlencode "csrf=$TS" --data-urlencode "grade_id=$DG" --data-urlencode "assessment_id=$AID" --data-urlencode "reason=Please recheck my answer" "$BASE/grades/dispute")
+grep -q 'msg=dispute_sent' <<<"$L" || fail "dispute: $L"
+L=$(post "$J/s" --data-urlencode "csrf=$TS" --data-urlencode "grade_id=$DG" --data-urlencode "assessment_id=$AID" --data-urlencode "reason=again" "$BASE/grades/dispute")
+grep -q 'msg=cannot_dispute' <<<"$L" || fail "a grade can only be disputed once: $L"
+EMAIL2="oth$RANDOM@test.local"
+curl -s -c "$J/s2" -o /dev/null -d "full_name=Other+Student&email=$EMAIL2&password=Student-12345" "$BASE/register"
+TS2=$(csrf "$J/s2")
+L=$(post "$J/s2" --data-urlencode "csrf=$TS2" --data-urlencode "grade_id=$DG" --data-urlencode "assessment_id=$AID" --data-urlencode "reason=not mine" "$BASE/grades/dispute")
+grep -q 'msg=cannot_dispute' <<<"$L" || fail "a student must not dispute someone else's grade: $L"
+Q=$(curl -s -b "$J/a" "$BASE/reviews")
+grep -q "/review?id=$DG" <<<"$Q" || fail "the disputed grade should appear in the queue"
+P=$(curl -s -b "$J/a" "$BASE/review?id=$DG")
+grep -q 'Please recheck my answer' <<<"$P" || fail "dispute reason should be visible to the teacher"
+L=$(post "$J/a" --data-urlencode "csrf=$TA" --data-urlencode "grade_id=$DG" --data-urlencode "final_score=1" --data-urlencode "notes=Checked, correct" "$BASE/review/submit")
+grep -q 'msg=reviewed' <<<"$L" || fail "dispute review: $L"
+R=$(curl -s -b "$J/s" "$BASE/result?id=$AID")
+grep -q '3.5 / 4' <<<"$R" || fail "score should still be 3.5 / 4 after the dispute review"
+
 # role protection
 [ "$(code -b "$J/s" "$BASE/assessment/manage?id=$AID")" = 403 ] || fail "student must get 403 on manage"
 [ "$(code -b "$J/s" -d "csrf=$TS&code=HACK&title_ar=x&title_en=x" "$BASE/courses/new")" = 403 ] || fail "student must not create courses"

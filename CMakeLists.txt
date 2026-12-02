@@ -8,5 +8,5 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(Drogon CONFIG REQUIRED)
 find_package(OpenSSL REQUIRED)
 
-add_executable(eduquality src/main.cc src/courses.cc)
+add_executable(eduquality src/main.cc src/courses.cc src/reviews.cc)
 target_link_libraries(eduquality PRIVATE Drogon::Drogon OpenSSL::Crypto)

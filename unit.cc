@@ -82,9 +82,39 @@ int main() {
 
         ResultRow r1; r1.q = q1; r1.answer = "1"; r1.hasScore = true; r1.score = 1;
         ResultRow r2; r2.q = q4; r2.answer = "my essay"; r2.hasScore = false;
-        auto rp = resultPage(c, "Quiz", {r1, r2});
+        r1.gradeId = 21; r1.status = "final";
+        r2.gradeId = 22; r2.status = "needs_review";
+        auto rp = resultPage(c, 3, "Quiz", {r1, r2}, "");
         assert(rp.find("1 / 6") != std::string::npos);
         assert(rp.find("Paris") == std::string::npos);
+        // dispute form only for final, never-disputed grades
+        assert(rp.find("name=\"grade_id\" value=\"21\"") != std::string::npos);
+        assert(rp.find("name=\"grade_id\" value=\"22\"") == std::string::npos);
+        r1.wasDisputed = true;
+        assert(resultPage(c, 3, "Quiz", {r1}, "").find("/grades/dispute") == std::string::npos);
+        r1.wasDisputed = false; r1.status = "disputed";
+        assert(resultPage(c, 3, "Quiz", {r1}, "").find("/grades/dispute") == std::string::npos);
+        r1.status = "final"; r1.notes = "<b>good</b>";
+        auto np = resultPage(c, 3, "Quiz", {r1}, "dispute_sent");
+        assert(np.find("<b>good</b>") == std::string::npos && np.find("&lt;b&gt;good") != std::string::npos);
+        assert(np.find("alert ok") != std::string::npos);
+
+        // review queue + review page
+        QueueRow qr; qr.gradeId = 5; qr.status = "disputed"; qr.type = "essay"; qr.body = "<i>x</i>"; qr.course = "C"; qr.assessment = "A<"; qr.student = "S";
+        auto qp = queuePage(c, {qr}, "reviewed");
+        assert(qp.find("/review?id=5") != std::string::npos && qp.find("<i>x</i>") == std::string::npos);
+        assert(queuePage(c, {}, "").find("review_queue") == std::string::npos);
+        ReviewDetail d; d.gradeId = 5; d.assessId = 3; d.status = "disputed"; d.student = "S<1>"; d.assessTitle = "T"; d.answer = "<script>x</script>";
+        d.q = q4; d.disputeReason = "unfair <b>"; d.hasAuto = true; d.autoScore = 0; d.hasPrev = true; d.prevScore = 2; d.prevNotes = "n";
+        auto vp = reviewPage(c, d, true, "");
+        assert(vp.find("/review/submit") != std::string::npos && vp.find("<script>x") == std::string::npos && vp.find("unfair <b>") == std::string::npos);
+        assert(vp.find("name=\"final_score\"") != std::string::npos);
+        vp = reviewPage(c, d, false, "");
+        assert(vp.find("/review/submit") == std::string::npos);
+        assert(shorten("abcdef", 3) == "abc…");
+        std::string ar = "مرحبا بالعالم";
+        auto sh = shorten(ar, 5);  // must not cut inside a 2-byte character
+        for (size_t i = 0; i + 1 < sh.size(); ++i) assert(!((static_cast<unsigned char>(sh[i]) & 0xC0) == 0xC0 && (static_cast<unsigned char>(sh[i + 1]) & 0xC0) != 0x80));
 
         SubRow s1; s1.name = "S<1>"; s1.email = "s@x.io"; s1.score = 3; s1.pending = 1;
         auto sp = submissionsPage(c, 3, "Quiz", {s1}, 4);

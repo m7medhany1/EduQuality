@@ -70,6 +70,7 @@ inline eq::PageCtx makeCtx(const HttpRequestPtr &req, const std::string &lang, c
     c.lang = lang;
     c.path = req->path();
     c.loggedIn = u.ok;
+    c.role = u.role;
     c.csrf = u.ok ? csrfToken(req->session()) : "";
     return c;
 }

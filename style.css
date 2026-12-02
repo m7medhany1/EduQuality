@@ -53,3 +53,9 @@ textarea{padding:11px 12px;border-radius:10px;border:1.5px solid #c5cee0;font:in
 .opt{display:flex;gap:8px;align-items:center;font-weight:400;padding:6px 0}
 .opt input{width:auto}
 h2{margin-top:28px}
+
+/* ---- Phase 4: review ---- */
+.note{background:rgba(47,91,234,.08);padding:8px 12px;border-radius:10px}
+.answer{white-space:pre-wrap;margin:8px 0 0}
+details.dispute{margin-top:8px}
+details.dispute summary{cursor:pointer;color:var(--brand);font-weight:600}

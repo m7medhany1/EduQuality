@@ -11,6 +11,7 @@ struct PageCtx {
     std::string lang = "ar";
     std::string path = "/";
     bool loggedIn = false;
+    std::string role;
     std::string csrf;
 };
 
@@ -73,6 +74,7 @@ inline std::string tr(const std::string &lang, const std::string &key) {
         {"forbidden", {"ليس لديك صلاحية للوصول إلى هذه الصفحة", "You do not have permission to view this page"}},
         {"back", {"رجوع", "Back"}},
         {"courses", {"المقررات", "Courses"}},
+        {"review_queue", {"طابور المراجعة", "Review queue"}},
     };
     auto it = D.find(key);
     if (it == D.end()) return key;
@@ -90,6 +92,7 @@ inline std::string layout(const PageCtx &c, const std::string &title, const std:
     h += "<header class=\"nav\"><a class=\"brand\" href=\"/\">EduQuality</a><nav class=\"links\">";
     if (c.loggedIn) {
         h += "<a class=\"btn ghost\" href=\"/courses\">" + tr(lang, "courses") + "</a>";
+        if (c.role == "teacher" || c.role == "admin") h += "<a class=\"btn ghost\" href=\"/reviews\">" + tr(lang, "review_queue") + "</a>";
         h += "<a class=\"btn ghost\" href=\"/dashboard\">" + tr(lang, "dashboard") + "</a>";
         h += "<form class=\"inline\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf\" value=\"" +
              esc(c.csrf) + "\"><button class=\"btn ghost\" type=\"submit\">" + tr(lang, "logout") + "</button></form>";
@@ -153,8 +156,10 @@ inline std::string dashboardPage(const PageCtx &c, const std::string &name, cons
         b += "<a class=\"card link\" href=\"/courses\">📝<h3>" + tr(c.lang, "student_desc") + "</h3></a>";
     } else if (role == "teacher") {
         b += "<a class=\"card link\" href=\"/courses\">📚<h3>" + tr(c.lang, "teacher_desc") + "</h3></a>";
+        b += "<a class=\"card link\" href=\"/reviews\">✅<h3>" + tr(c.lang, "review_queue") + "</h3></a>";
     } else if (role == "admin") {
         b += "<a class=\"card link\" href=\"/courses\">📚<h3>" + tr(c.lang, "courses") + "</h3></a>";
+        b += "<a class=\"card link\" href=\"/reviews\">✅<h3>" + tr(c.lang, "review_queue") + "</h3></a>";
         b += "<a class=\"card link\" href=\"/admin/users\">👥<h3>" + tr(c.lang, "manage_users") + "</h3></a>";
         b += "<div class=\"card\">📊<h3>" + tr(c.lang, "admin_desc") + "</h3><small>" + tr(c.lang, "soon") + "</small></div>";
     }
