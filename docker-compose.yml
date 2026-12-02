@@ -22,6 +22,9 @@ services:
       DB_NAME: eduquality
       DB_USER: eduquality
       DB_PASSWORD: eduquality
+      # Development only. Change before any real deployment.
+      ADMIN_EMAIL: admin@eduquality.local
+      ADMIN_PASSWORD: ChangeMe-12345
     ports: ["8080:8080"]
 volumes:
   pgdata:
