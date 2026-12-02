@@ -1,0 +1,30 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build-and-db:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: eduquality
+          POSTGRES_USER: eduquality
+          POSTGRES_PASSWORD: eduquality
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U eduquality" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libdrogon-dev libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libpq-dev postgresql-client
+      - name: Build
+        run: cmake -B build && cmake --build build -j
+      - name: Apply migrations
+        run: PGPASSWORD=eduquality psql -h localhost -U eduquality -d eduquality -v ON_ERROR_STOP=1 -f db/migrations/001_init.sql
+      - name: Smoke test /health
+        run: |
+          ./build/eduquality &
+          sleep 3
+          curl -fsS http://localhost:8080/health
