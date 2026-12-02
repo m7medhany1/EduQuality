@@ -1,7 +1,7 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  build-and-db:
+  build-and-test:
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -19,24 +19,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libdrogon-dev libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libpq-dev postgresql-client
+      - name: Unit tests (grading and pages)
+        run: g++ -std=c++20 -Wall -Wextra -I src tests/unit.cc -o unit && ./unit
       - name: Build
         run: cmake -B build && cmake --build build -j
       - name: Apply migrations
-        run: PGPASSWORD=eduquality psql -h localhost -U eduquality -d eduquality -v ON_ERROR_STOP=1 -f db/migrations/001_init.sql
-      - name: Smoke test (health, login, roles)
+        run: |
+          for f in db/migrations/*.sql; do
+            PGPASSWORD=eduquality psql -h localhost -U eduquality -d eduquality -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Smoke and end-to-end tests
         env:
           ADMIN_EMAIL: admin@test.local
           ADMIN_PASSWORD: Test-12345-Pass
         run: |
-          ./build/eduquality &
+          ./build/eduquality > server.log 2>&1 &
           sleep 5
-          curl -fsS http://localhost:8080/health
-          curl -fsS http://localhost:8080/login > /dev/null
-          # anonymous users are redirected from protected pages
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/admin/users)" = "302"
-          # admin can log in and open the users page
-          test "$(curl -s -c jar -o /dev/null -w '%{http_code}' -d 'email=admin@test.local&password=Test-12345-Pass' http://localhost:8080/login)" = "302"
-          test "$(curl -s -b jar -o /dev/null -w '%{http_code}' http://localhost:8080/admin/users)" = "200"
-          # a new student registers but is forbidden from the admin page
-          test "$(curl -s -c jar2 -o /dev/null -w '%{http_code}' -d 'full_name=Test+Student&email=s@test.local&password=Student-12345' http://localhost:8080/register)" = "302"
-          test "$(curl -s -b jar2 -o /dev/null -w '%{http_code}' http://localhost:8080/admin/users)" = "403"
+          bash scripts/smoke.sh
+          bash scripts/e2e.sh
+      - name: Server log (on failure)
+        if: failure()
+        run: cat server.log || true
