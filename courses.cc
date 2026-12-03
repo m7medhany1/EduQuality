@@ -385,12 +385,14 @@ void registerCourseRoutes() {
             long long aid = 0;
             if (!eq::parseId(req->getParameter("id"), aid)) { cb(redirect("/courses")); return; }
             std::string aids = std::to_string(aid), uid = std::to_string(u.id);
+            int64_t uidNum = u.id;
+            std::string langStr = detectLang(req);
             auto shared = std::make_shared<Cb>(std::move(cb));
             auto fwdReq = req;
             app().getDbClient()->execSqlAsync(
                 "SELECT id, type::text AS type, correct_answer, max_score::float8 AS max_score "
                 "FROM questions WHERE assessment_id = $1::bigint ORDER BY position, id",
-                [shared, fwdReq, aids, uid](const orm::Result &qr) {
+                [shared, fwdReq, aid, aids, uid, uidNum, langStr](const orm::Result &qr) {
                     if (qr.empty()) { (*shared)(redirect("/courses")); return; }
                     Json::Value arr(Json::arrayValue);
                     bool anyPending = false;
@@ -435,7 +437,10 @@ void registerCourseRoutes() {
                         "SELECT ans.id, x.score, x.conf, x.fb, x.status::grade_status FROM ans "
                         "JOIN jsonb_to_recordset($4::jsonb) AS x(qid bigint, txt text, score numeric, conf numeric, status text, fb text) "
                         "ON x.qid = ans.question_id RETURNING id",
-                        [shared, aids](const orm::Result &) { (*shared)(redirect("/result?id=" + aids)); },
+                        [shared, aids, aid, uidNum, langStr](const orm::Result &gr) {
+                            if (!gr.empty()) scheduleEssayGrading(aid, uidNum, langStr);  // AI essay grading runs in the background
+                            (*shared)(redirect("/result?id=" + aids));
+                        },
                         onErr(shared, "/courses?msg=invalid"), std::string(aids), std::string(uid), subStatus, js);
                 },
                 onErr(shared, "/courses"), std::string(aids));
@@ -458,7 +463,7 @@ void registerCourseRoutes() {
             app().getDbClient()->execSqlAsync(
                 "SELECT a.title, s.id AS sid, q.id, q.type::text AS type, q.body, q.options::text AS options, "
                 "q.max_score::float8 AS max_score, an.answer_text, g.id AS gid, g.status::text AS gstatus, "
-                "(g.disputed_at IS NOT NULL) AS was_disputed, r.notes AS review_notes, "
+                "(g.disputed_at IS NOT NULL) AS was_disputed, r.notes AS review_notes, g.ai_feedback AS ai_feedback, "
                 "COALESCE(r.final_score, CASE WHEN g.status IN ('final', 'auto_graded', 'disputed') THEN g.auto_score END)::float8 AS score "
                 "FROM questions q JOIN assessments a ON a.id = q.assessment_id "
                 "LEFT JOIN submissions s ON s.assessment_id = q.assessment_id AND s.student_id = $2::bigint "
@@ -481,6 +486,7 @@ void registerCourseRoutes() {
                             x.wasDisputed = row["was_disputed"].as<bool>();
                         }
                         x.notes = textOrEmpty(row["review_notes"]);
+                        x.aiFeedback = textOrEmpty(row["ai_feedback"]);
                         rows.push_back(std::move(x));
                     }
                     (*shared)(htmlResp(lang, eq::resultPage(ctx, aid, r[0]["title"].as<std::string>(), rows, msg)));

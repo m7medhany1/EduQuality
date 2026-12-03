@@ -101,9 +101,12 @@ int main() {
 
         // review queue + review page
         QueueRow qr; qr.gradeId = 5; qr.status = "disputed"; qr.type = "essay"; qr.body = "<i>x</i>"; qr.course = "C"; qr.assessment = "A<"; qr.student = "S";
-        auto qp = queuePage(c, {qr}, "reviewed");
+        auto qp = queuePage(c, {qr}, {}, "reviewed");
         assert(qp.find("/review?id=5") != std::string::npos && qp.find("<i>x</i>") == std::string::npos);
-        assert(queuePage(c, {}, "").find("review_queue") == std::string::npos);
+        assert(queuePage(c, {}, {}, "").find("review_queue") == std::string::npos);
+        QueueRow spotRow = qr; spotRow.gradeId = 99; spotRow.status = "auto_graded";
+        auto sq = queuePage(c, {}, {spotRow}, "");
+        assert(sq.find("/review?id=99") != std::string::npos && sq.find(tr3(lang, "spot_check")) != std::string::npos);
         ReviewDetail d; d.gradeId = 5; d.assessId = 3; d.status = "disputed"; d.student = "S<1>"; d.assessTitle = "T"; d.answer = "<script>x</script>";
         d.q = q4; d.disputeReason = "unfair <b>"; d.hasAuto = true; d.autoScore = 0; d.hasPrev = true; d.prevScore = 2; d.prevNotes = "n";
         auto vp = reviewPage(c, d, true, "");
@@ -119,6 +122,26 @@ int main() {
         SubRow s1; s1.name = "S<1>"; s1.email = "s@x.io"; s1.score = 3; s1.pending = 1;
         auto sp = submissionsPage(c, 3, "Quiz", {s1}, 4);
         assert(sp.find("3 / 4") != std::string::npos && sp.find("S<1>") == std::string::npos);
+
+        // AI-graded answers: badge, AI feedback visible, dispute allowed
+        ResultRow ai; ai.q = q4; ai.answer = "essay"; ai.hasScore = true; ai.score = 4; ai.gradeId = 31; ai.status = "auto_graded"; ai.aiFeedback = "Nice <b>work</b>";
+        auto ap = resultPage(c, 3, "Quiz", {ai}, "");
+        assert(ap.find("name=\"grade_id\" value=\"31\"") != std::string::npos);
+        assert(ap.find("Nice &lt;b&gt;work&lt;/b&gt;") != std::string::npos && ap.find("<b>work</b>") == std::string::npos);
+        ai.status = "needs_review"; ai.hasScore = false; ai.aiFeedback = "hidden suggestion";
+        assert(resultPage(c, 3, "Quiz", {ai}, "").find("hidden suggestion") == std::string::npos);   // suggestions stay private until graded
+        assert(ap.find("/recommendations/generate") != std::string::npos);
+
+        // assistant + recommendations pages
+        std::vector<ChatRow> chat{{"user", "hi <script>"}, {"assistant", "Hello *there*"}};
+        auto cp2 = assistantPage(c, chat, true, "");
+        assert(cp2.find("<script>") == std::string::npos && cp2.find("/assistant/ask") != std::string::npos && cp2.find("/assistant/new") != std::string::npos);
+        assert(cp2.find("alert err") == std::string::npos);
+        assert(assistantPage(c, {}, false, "rate_limited").find("alert err") != std::string::npos);
+        RecRow rec; rec.content = "Review <i>recursion</i>"; rec.reason = "2 / 3"; rec.assessment = "Quiz"; rec.day = "2026-12-02";
+        auto rp2 = recommendationsPage(c, {rec}, "rec_saved");
+        assert(rp2.find("<i>recursion</i>") == std::string::npos && rp2.find("alert ok") != std::string::npos);
+        assert(recommendationsPage(c, {}, "").find(tr3(lang, "rec_none")) != std::string::npos);
     }
     assert(fmtNum(3) == "3" && fmtNum(2.5) == "2.5" && fmtNum(0.75) == "0.75");
     std::cout << "ALL UNIT TESTS PASSED\n";

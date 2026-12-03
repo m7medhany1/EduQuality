@@ -32,9 +32,16 @@ struct ResultRow {
     bool hasScore = false;
     double score = 0;
     long long gradeId = 0;
-    std::string status;  // final | needs_review | disputed ...
+    std::string status;  // final | auto_graded | needs_review | disputed ...
     bool wasDisputed = false;
-    std::string notes;   // teacher notes from the latest review
+    std::string notes;       // teacher notes from the latest review
+    std::string aiFeedback;  // shown only for AI-graded answers
+};
+struct ChatRow {
+    std::string sender, content;
+};
+struct RecRow {
+    std::string content, reason, assessment, day;
 };
 struct QueueRow {
     long long gradeId = 0;
@@ -165,6 +172,25 @@ inline std::string tr3(const std::string &lang, const std::string &key) {
         {"dispute_open", {"طلب المراجعة قيد النظر", "Review request pending"}},
         {"teacher_notes", {"ملاحظات المدرس", "Teacher notes"}},
         {"disputed_first", {"اعتراضات الطلاب تظهر أولًا", "Student disputes are listed first"}},
+        {"spot_check", {"عينة للتدقيق: إجابات صحّحها الذكاء الاصطناعي تلقائيًا", "Spot check: answers graded automatically by AI"}},
+        {"st_auto_graded", {"صُحّح بالذكاء الاصطناعي", "Graded by AI"}},
+        {"you", {"أنت", "You"}},
+        {"ai_name", {"المساعد", "Assistant"}},
+        {"assistant_hint", {"اسأل عن شرح مفهوم أو خطة مذاكرة. قد يخطئ المساعد، فتحقق من المعلومات المهمة مع مدرسك.", "Ask for an explanation or a study plan. The assistant can make mistakes: verify important facts with your instructor."}},
+        {"ask_placeholder", {"اكتب سؤالك هنا", "Type your question here"}},
+        {"send", {"إرسال", "Send"}},
+        {"new_chat", {"محادثة جديدة", "New chat"}},
+        {"assistant_off", {"المساعد الذكي غير مفعّل: لم يُضبط مفتاح الذكاء الاصطناعي على الخادم", "The AI assistant is off: no AI key is configured on the server"}},
+        {"chat_empty", {"ابدأ المحادثة بسؤالك الأول", "Start the conversation with your first question"}},
+        {"rec_generate", {"اقتراح خطة مذاكرة", "Get study recommendations"}},
+        {"rec_none", {"لا توجد توصيات بعد. افتح نتيجة اختبار واطلب توصيات منها", "No recommendations yet. Open an exam result and request some"}},
+        {"rec_for", {"بخصوص", "About"}},
+        {"msg_rate_limited", {"وصلت للحد الأقصى من الرسائل في الساعة، حاول لاحقًا", "You reached the hourly message limit, please try later"}},
+        {"msg_ai_error", {"تعذّر الاتصال بالمساعد الآن، حاول مرة أخرى", "The assistant is unavailable right now, please try again"}},
+        {"msg_empty", {"اكتب رسالة أولًا (حتى 2000 حرف)", "Please write a message first (up to 2000 characters)"}},
+        {"msg_ai_off", {"المساعد الذكي غير مفعّل على الخادم", "The AI assistant is not enabled on the server"}},
+        {"msg_rec_saved", {"تم إنشاء التوصيات", "Recommendations created"}},
+        {"msg_no_weak", {"أحسنت! لا توجد نقاط ضعف واضحة في هذا الاختبار", "Well done! No clear weak points in this assessment"}},
     };
     auto it = D.find(key);
     if (it == D.end()) return tr(lang, key);
@@ -173,7 +199,7 @@ inline std::string tr3(const std::string &lang, const std::string &key) {
 
 inline std::string msgBox(const std::string &lang, const std::string &code) {
     if (code.empty()) return "";
-    static const char *okCodes[] = {"created", "enrolled", "saved", "published", "unpublished", "reviewed", "dispute_sent"};
+    static const char *okCodes[] = {"created", "enrolled", "saved", "published", "unpublished", "reviewed", "dispute_sent", "rec_saved"};
     bool ok = false;
     for (const char *c : okCodes)
         if (code == c) ok = true;
@@ -402,9 +428,12 @@ inline std::string resultPage(const PageCtx &c, long long aid, const std::string
         if (r.hasScore) b += "<span class=\"badge ok\">" + fmtNum(r.score) + " / " + fmtNum(r.q.maxScore) + "</span>";
         else b += "<span class=\"badge\">" + tr3(c.lang, "pending") + "</span>";
         if (r.status == "disputed") b += " <span class=\"badge\">" + tr3(c.lang, "dispute_open") + "</span>";
+        if (r.status == "auto_graded") b += " <span class=\"badge\">" + tr3(c.lang, "st_auto_graded") + "</span>";
         b += "</div><p>" + esc(r.q.body) + "</p><p class=\"muted\">" + tr3(c.lang, "your_answer") + ": " + answerDisplay(c, r.q, r.answer) + "</p>";
         if (!r.notes.empty()) b += "<p class=\"note\"><strong>" + tr3(c.lang, "teacher_notes") + ":</strong> " + esc(r.notes) + "</p>";
-        if (r.gradeId > 0 && r.status == "final" && !r.wasDisputed) {
+        if (r.status == "auto_graded" && !r.aiFeedback.empty())
+            b += "<p class=\"muted\">" + tr3(c.lang, "ai_feedback") + ": " + esc(r.aiFeedback) + "</p>";
+        if (r.gradeId > 0 && (r.status == "final" || r.status == "auto_graded") && !r.wasDisputed) {
             b += "<details class=\"dispute\"><summary>" + tr3(c.lang, "dispute_btn") + "</summary>";
             b += "<form method=\"post\" action=\"/grades/dispute\" class=\"stack\">" + csrfField(c) +
                  "<input type=\"hidden\" name=\"grade_id\" value=\"" + std::to_string(r.gradeId) + "\">" +
@@ -414,6 +443,9 @@ inline std::string resultPage(const PageCtx &c, long long aid, const std::string
         }
         b += "</div>";
     }
+    b += "<form class=\"inline\" method=\"post\" action=\"/recommendations/generate\">" + csrfField(c) + "<input type=\"hidden\" name=\"assessment_id\" value=\"" +
+         std::to_string(aid) + "\"><button class=\"btn\" type=\"submit\">" + tr3(c.lang, "rec_generate") + "</button></form> ";
+    b += "<a class=\"btn ghost\" href=\"/recommendations\">" + tr3(c.lang, "recommendations") + "</a>";
     b += "<p><a href=\"/courses\">" + tr3(c.lang, "back") + "</a></p></main>";
     return layout(c, title, b);
 }
@@ -447,20 +479,22 @@ inline std::string shorten(const std::string &s, size_t n) {
 
 inline std::string statusLabel(const PageCtx &c, const std::string &st) { return tr3(c.lang, "st_" + st); }
 
-inline std::string queuePage(const PageCtx &c, const std::vector<QueueRow> &rows, const std::string &msg) {
+inline std::string queueTable(const PageCtx &c, const std::vector<QueueRow> &rows) {
+    std::string b = "<div class=\"scroll\"><table><thead><tr><th>" + tr3(c.lang, "student_name") + "</th><th>" + tr3(c.lang, "course") + "</th><th>" +
+                    tr3(c.lang, "assessment") + "</th><th>" + tr3(c.lang, "question") + "</th><th>" + tr3(c.lang, "status") + "</th><th></th></tr></thead><tbody>";
+    for (const auto &r : rows) {
+        b += "<tr><td>" + esc(r.student) + "</td><td>" + esc(r.course) + "</td><td>" + esc(r.assessment) + "</td><td>" + typeLabel(c, r.type) + ": " +
+             esc(shorten(r.body, 80)) + "</td><td>" + statusLabel(c, r.status) + "</td><td><a class=\"btn small\" href=\"/review?id=" + std::to_string(r.gradeId) +
+             "\">" + tr3(c.lang, "review") + "</a></td></tr>";
+    }
+    return b + "</tbody></table></div>";
+}
+
+inline std::string queuePage(const PageCtx &c, const std::vector<QueueRow> &rows, const std::vector<QueueRow> &spot, const std::string &msg) {
     std::string b = "<main class=\"wrap\"><h1>" + tr3(c.lang, "review_queue") + "</h1>" + msgBox(c.lang, msg);
     if (rows.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "queue_empty") + "</p>";
-    else {
-        b += "<p class=\"muted\"><small>" + tr3(c.lang, "disputed_first") + "</small></p><div class=\"scroll\"><table><thead><tr><th>" +
-             tr3(c.lang, "student_name") + "</th><th>" + tr3(c.lang, "course") + "</th><th>" + tr3(c.lang, "assessment") + "</th><th>" +
-             tr3(c.lang, "question") + "</th><th>" + tr3(c.lang, "status") + "</th><th></th></tr></thead><tbody>";
-        for (const auto &r : rows) {
-            b += "<tr><td>" + esc(r.student) + "</td><td>" + esc(r.course) + "</td><td>" + esc(r.assessment) + "</td><td>" +
-                 typeLabel(c, r.type) + ": " + esc(shorten(r.body, 80)) + "</td><td>" + statusLabel(c, r.status) + "</td><td>" +
-                 "<a class=\"btn small\" href=\"/review?id=" + std::to_string(r.gradeId) + "\">" + tr3(c.lang, "review") + "</a></td></tr>";
-        }
-        b += "</tbody></table></div>";
-    }
+    else b += "<p class=\"muted\"><small>" + tr3(c.lang, "disputed_first") + "</small></p>" + queueTable(c, rows);
+    if (!spot.empty()) b += "<h2>" + tr3(c.lang, "spot_check") + "</h2>" + queueTable(c, spot);
     b += "</main>";
     return layout(c, tr3(c.lang, "review_queue"), b);
 }
@@ -493,6 +527,39 @@ inline std::string reviewPage(const PageCtx &c, const ReviewDetail &d, bool canR
     b += "<p><a href=\"/reviews\">" + tr3(c.lang, "back_queue") + "</a> · <a href=\"/assessment/submissions?id=" + std::to_string(d.assessId) + "\">" +
          tr3(c.lang, "submissions") + "</a></p></main>";
     return layout(c, tr3(c.lang, "review"), b);
+}
+
+// ---------------- AI assistant ----------------
+inline std::string assistantPage(const PageCtx &c, const std::vector<ChatRow> &rows, bool aiEnabled, const std::string &msg) {
+    std::string b = "<main class=\"wrap\"><h1>" + tr3(c.lang, "assistant") + "</h1><p class=\"muted\">" + tr3(c.lang, "assistant_hint") + "</p>" + msgBox(c.lang, msg);
+    if (!aiEnabled) b += "<div class=\"alert err\">" + tr3(c.lang, "assistant_off") + "</div>";
+    b += "<div class=\"chat\">";
+    if (rows.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "chat_empty") + "</p>";
+    for (const auto &r : rows) {
+        const bool user = (r.sender == "user");
+        b += std::string("<div class=\"msg ") + (user ? "user" : "bot") + "\"><div class=\"who\">" + tr3(c.lang, user ? "you" : "ai_name") +
+             "</div><div class=\"bubble\">" + esc(r.content) + "</div></div>";
+    }
+    b += "</div><form method=\"post\" action=\"/assistant/ask\" class=\"stack\">" + csrfField(c) +
+         "<textarea name=\"message\" required maxlength=\"2000\" rows=\"3\" placeholder=\"" + tr3(c.lang, "ask_placeholder") + "\"></textarea>" +
+         "<button class=\"btn\" type=\"submit\">" + tr3(c.lang, "send") + "</button></form>";
+    b += "<form class=\"inline\" method=\"post\" action=\"/assistant/new\">" + csrfField(c) + "<button class=\"btn ghost small\" type=\"submit\">" + tr3(c.lang, "new_chat") + "</button></form></main>";
+    return layout(c, tr3(c.lang, "assistant"), b);
+}
+
+// ---------------- Recommendations ----------------
+inline std::string recommendationsPage(const PageCtx &c, const std::vector<RecRow> &rows, const std::string &msg) {
+    std::string b = "<main class=\"wrap\"><h1>" + tr3(c.lang, "recommendations") + "</h1>" + msgBox(c.lang, msg);
+    if (rows.empty()) b += "<p class=\"muted\">" + tr3(c.lang, "rec_none") + "</p>";
+    for (const auto &r : rows) {
+        b += "<div class=\"qcard\"><p>" + esc(r.content) + "</p><p class=\"muted\"><small>";
+        if (!r.assessment.empty()) b += tr3(c.lang, "rec_for") + ": " + esc(r.assessment) + " · ";
+        b += esc(r.day);
+        if (!r.reason.empty()) b += " · " + esc(r.reason);
+        b += "</small></p></div>";
+    }
+    b += "<p><a href=\"/courses\">" + tr3(c.lang, "back") + "</a></p></main>";
+    return layout(c, tr3(c.lang, "recommendations"), b);
 }
 
 }  // namespace eq

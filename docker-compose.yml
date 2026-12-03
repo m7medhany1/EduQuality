@@ -25,6 +25,10 @@ services:
       # Development only. Change before any real deployment.
       ADMIN_EMAIL: admin@eduquality.local
       ADMIN_PASSWORD: ChangeMe-12345
+      # AI features are optional. Put the key in a local .env file (never commit it).
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-sonnet-5-5}
+      AI_AUTOGRADE: ${AI_AUTOGRADE:-on}
     ports: ["8080:8080"]
 volumes:
   pgdata:

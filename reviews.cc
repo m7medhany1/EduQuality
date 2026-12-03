@@ -13,8 +13,37 @@
 
 using namespace ru;
 
+namespace {
+
+const char *kQueueSelect =
+    "SELECT gr.id AS gid, gr.status::text AS status, q.type::text AS type, q.body, c.title_ar, c.title_en, a.title AS atitle, u.full_name AS student "
+    "FROM grades gr JOIN answers an ON an.id = gr.answer_id "
+    "JOIN questions q ON q.id = an.question_id "
+    "JOIN submissions s ON s.id = an.submission_id "
+    "JOIN assessments a ON a.id = s.assessment_id "
+    "JOIN courses c ON c.id = a.course_id "
+    "JOIN users u ON u.id = s.student_id ";
+
+std::vector<eq::QueueRow> toQueueRows(const orm::Result &r, const std::string &lang) {
+    std::vector<eq::QueueRow> rows;
+    for (const auto &row : r) {
+        eq::QueueRow x;
+        x.gradeId = row["gid"].as<int64_t>();
+        x.status = row["status"].as<std::string>();
+        x.type = row["type"].as<std::string>();
+        x.body = row["body"].as<std::string>();
+        x.course = row[std::string(lang == "en" ? "title_en" : "title_ar")].as<std::string>();
+        x.assessment = row["atitle"].as<std::string>();
+        x.student = row["student"].as<std::string>();
+        rows.push_back(std::move(x));
+    }
+    return rows;
+}
+
+}  // namespace
+
 void registerReviewRoutes() {
-    // ---------------- GET /reviews : pending queue ----------------
+    // ---------------- GET /reviews : pending queue + spot-check sample ----------------
     app().registerHandler(
         "/reviews",
         [](const HttpRequestPtr &req, Cb &&cb) {
@@ -26,30 +55,19 @@ void registerReviewRoutes() {
             std::string uid = std::to_string(u.id), all = boolStr(u.role == "admin");
             auto shared = std::make_shared<Cb>(std::move(cb));
             app().getDbClient()->execSqlAsync(
-                "SELECT gr.id AS gid, gr.status::text AS status, q.type::text AS type, q.body, "
-                "c.title_ar, c.title_en, a.title AS atitle, u.full_name AS student "
-                "FROM grades gr JOIN answers an ON an.id = gr.answer_id "
-                "JOIN questions q ON q.id = an.question_id "
-                "JOIN submissions s ON s.id = an.submission_id "
-                "JOIN assessments a ON a.id = s.assessment_id "
-                "JOIN courses c ON c.id = a.course_id "
-                "JOIN users u ON u.id = s.student_id "
-                "WHERE gr.status IN ('needs_review', 'in_review', 'disputed') AND ($2::boolean OR c.teacher_id = $1::bigint) "
-                "ORDER BY (gr.status = 'disputed') DESC, s.submitted_at, gr.id LIMIT 200",
-                [shared, ctx, lang, msg](const orm::Result &r) {
-                    std::vector<eq::QueueRow> rows;
-                    for (const auto &row : r) {
-                        eq::QueueRow x;
-                        x.gradeId = row["gid"].as<int64_t>();
-                        x.status = row["status"].as<std::string>();
-                        x.type = row["type"].as<std::string>();
-                        x.body = row["body"].as<std::string>();
-                        x.course = row[std::string(lang == "en" ? "title_en" : "title_ar")].as<std::string>();
-                        x.assessment = row["atitle"].as<std::string>();
-                        x.student = row["student"].as<std::string>();
-                        rows.push_back(std::move(x));
-                    }
-                    (*shared)(htmlResp(lang, eq::queuePage(ctx, rows, msg)));
+                std::string(kQueueSelect) +
+                    "WHERE gr.status IN ('needs_review', 'in_review', 'disputed') AND ($2::boolean OR c.teacher_id = $1::bigint) "
+                    "ORDER BY (gr.status = 'disputed') DESC, s.submitted_at, gr.id LIMIT 200",
+                [shared, ctx, lang, msg, uid, all](const orm::Result &r) {
+                    auto rows = toQueueRows(r, lang);
+                    // Responsible AI use: show a sample of answers the AI graded on its own so teachers can spot-check them.
+                    app().getDbClient()->execSqlAsync(
+                        std::string(kQueueSelect) +
+                            "WHERE gr.status = 'auto_graded' AND ($2::boolean OR c.teacher_id = $1::bigint) ORDER BY gr.id DESC LIMIT 20",
+                        [shared, ctx, lang, msg, rows](const orm::Result &sr) {
+                            (*shared)(htmlResp(lang, eq::queuePage(ctx, rows, toQueueRows(sr, lang), msg)));
+                        },
+                        onErr(shared, "/dashboard"), std::string(uid), std::string(all));
                 },
                 onErr(shared, "/dashboard"), uid, all);
         },
@@ -102,7 +120,7 @@ void registerReviewRoutes() {
                         d.prevScore = row["prev_score"].as<double>();
                         d.prevNotes = textOrEmpty(row["prev_notes"]);
                     }
-                    bool canReview = (d.status == "needs_review" || d.status == "in_review" || d.status == "disputed");
+                    bool canReview = (d.status == "needs_review" || d.status == "in_review" || d.status == "disputed" || d.status == "auto_graded");
                     (*shared)(htmlResp(lang, eq::reviewPage(ctx, d, canReview, msg)));
                 },
                 onErr(shared, "/reviews"), gids);
@@ -138,7 +156,7 @@ void registerReviewRoutes() {
                 "  JOIN submissions s ON s.id = an.submission_id "
                 "  JOIN assessments a ON a.id = s.assessment_id "
                 "  JOIN courses c ON c.id = a.course_id "
-                "  WHERE gr.id = $1::bigint AND gr.status IN ('needs_review', 'in_review', 'disputed') "
+                "  WHERE gr.id = $1::bigint AND gr.status IN ('needs_review', 'in_review', 'disputed', 'auto_graded') "
                 "    AND ($4::boolean OR c.teacher_id = $3::bigint) "
                 "    AND $2::numeric BETWEEN 0 AND q.max_score "
                 "  FOR UPDATE OF gr"
@@ -183,7 +201,7 @@ void registerReviewRoutes() {
                 "  UPDATE grades gr SET status = 'disputed', dispute_reason = $3::text, disputed_at = now() "
                 "  FROM answers an JOIN submissions s ON s.id = an.submission_id "
                 "  WHERE gr.id = $1::bigint AND an.id = gr.answer_id AND s.student_id = $2::bigint "
-                "    AND gr.status = 'final' AND gr.disputed_at IS NULL "
+                "    AND gr.status IN ('final', 'auto_graded') AND gr.disputed_at IS NULL "
                 "  RETURNING an.submission_id AS sid"
                 "), s2 AS ("
                 "  UPDATE submissions SET status = 'submitted' WHERE id IN (SELECT sid FROM d) RETURNING id"

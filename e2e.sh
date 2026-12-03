@@ -59,7 +59,7 @@ IDS=($(grep -o 'name="q_[0-9]*"' <<<"$PAGE" | sed 's/[^0-9]//g' | sort -un))
 grep -q 'Paris' <<<"$PAGE" && fail "correct answer leaked to the student"
 
 L=$(post "$J/s" --data-urlencode "csrf=$TS" --data-urlencode "id=$AID" \
-  --data-urlencode "q_${IDS[0]}=1" --data-urlencode "q_${IDS[1]}=true" --data-urlencode "q_${IDS[2]}= paris " --data-urlencode "q_${IDS[3]}=A function that calls itself" "$BASE/assessment/submit")
+  --data-urlencode "q_${IDS[0]}=1" --data-urlencode "q_${IDS[1]}=true" --data-urlencode "q_${IDS[2]}= paris " --data-urlencode "q_${IDS[3]}=LOWCONF A function that calls itself" "$BASE/assessment/submit")
 echo "submit -> $L"; grep -q "/result?id=$AID" <<<"$L" || fail "submit redirect: $L"
 
 R=$(curl -s -b "$J/s" "$BASE/result?id=$AID")

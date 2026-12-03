@@ -1,4 +1,4 @@
-// EduQuality - Phase 4: server entry point. Auth routes live here, course/exam routes in courses.cc.
+// EduQuality - Phase 5: server entry point. Auth routes live here, course/exam routes in courses.cc.
 #include "routes.h"
 #include "web.h"
 
@@ -235,6 +235,7 @@ int main() {
 
     registerCourseRoutes();
     registerReviewRoutes();
+    registerAiRoutes();
 
     app().setDocumentRoot(staticDir)
         .addListener("0.0.0.0", static_cast<uint16_t>(std::stoi(port)))

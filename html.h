@@ -75,6 +75,8 @@ inline std::string tr(const std::string &lang, const std::string &key) {
         {"back", {"رجوع", "Back"}},
         {"courses", {"المقررات", "Courses"}},
         {"review_queue", {"طابور المراجعة", "Review queue"}},
+        {"assistant", {"المساعد الذكي", "AI assistant"}},
+        {"recommendations", {"توصياتي", "My recommendations"}},
     };
     auto it = D.find(key);
     if (it == D.end()) return key;
@@ -93,6 +95,7 @@ inline std::string layout(const PageCtx &c, const std::string &title, const std:
     if (c.loggedIn) {
         h += "<a class=\"btn ghost\" href=\"/courses\">" + tr(lang, "courses") + "</a>";
         if (c.role == "teacher" || c.role == "admin") h += "<a class=\"btn ghost\" href=\"/reviews\">" + tr(lang, "review_queue") + "</a>";
+        h += "<a class=\"btn ghost\" href=\"/assistant\">" + tr(lang, "assistant") + "</a>";
         h += "<a class=\"btn ghost\" href=\"/dashboard\">" + tr(lang, "dashboard") + "</a>";
         h += "<form class=\"inline\" method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf\" value=\"" +
              esc(c.csrf) + "\"><button class=\"btn ghost\" type=\"submit\">" + tr(lang, "logout") + "</button></form>";
@@ -154,6 +157,8 @@ inline std::string dashboardPage(const PageCtx &c, const std::string &name, cons
     b += "<p class=\"muted\">" + tr(c.lang, "your_role") + ": <strong>" + tr(c.lang, role) + "</strong></p><div class=\"cards\">";
     if (role == "student") {
         b += "<a class=\"card link\" href=\"/courses\">📝<h3>" + tr(c.lang, "student_desc") + "</h3></a>";
+        b += "<a class=\"card link\" href=\"/assistant\">🤖<h3>" + tr(c.lang, "assistant") + "</h3></a>";
+        b += "<a class=\"card link\" href=\"/recommendations\">🎯<h3>" + tr(c.lang, "recommendations") + "</h3></a>";
     } else if (role == "teacher") {
         b += "<a class=\"card link\" href=\"/courses\">📚<h3>" + tr(c.lang, "teacher_desc") + "</h3></a>";
         b += "<a class=\"card link\" href=\"/reviews\">✅<h3>" + tr(c.lang, "review_queue") + "</h3></a>";

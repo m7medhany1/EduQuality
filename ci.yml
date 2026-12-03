@@ -19,8 +19,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake build-essential libdrogon-dev libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libpq-dev postgresql-client
-      - name: Unit tests (grading and pages)
-        run: g++ -std=c++20 -Wall -Wextra -I src tests/unit.cc -o unit && ./unit
+      - name: Unit tests (grading, pages, AI parsing)
+        run: |
+          g++ -std=c++20 -Wall -Wextra -I src tests/unit.cc -o unit && ./unit
+          g++ -std=c++20 -Wall -Wextra -I src tests/ai_logic_test.cc -o ai_logic_test && ./ai_logic_test
       - name: Build
         run: cmake -B build && cmake --build build -j
       - name: Apply migrations
@@ -28,15 +30,19 @@ jobs:
           for f in db/migrations/*.sql; do
             PGPASSWORD=eduquality psql -h localhost -U eduquality -d eduquality -v ON_ERROR_STOP=1 -f "$f"
           done
-      - name: Smoke and end-to-end tests
+      - name: Smoke and end-to-end tests (AI is a local mock, no real key)
         env:
           ADMIN_EMAIL: admin@test.local
           ADMIN_PASSWORD: Test-12345-Pass
+          AI_API_KEY: test-key
+          AI_BASE_URL: http://127.0.0.1:9999
         run: |
+          python3 scripts/mock_ai.py 9999 &
           ./build/eduquality > server.log 2>&1 &
           sleep 5
           bash scripts/smoke.sh
           bash scripts/e2e.sh
+          bash scripts/e2e_ai.sh
       - name: Server log (on failure)
         if: failure()
         run: cat server.log || true

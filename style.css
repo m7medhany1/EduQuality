@@ -59,3 +59,12 @@ h2{margin-top:28px}
 .answer{white-space:pre-wrap;margin:8px 0 0}
 details.dispute{margin-top:8px}
 details.dispute summary{cursor:pointer;color:var(--brand);font-weight:600}
+
+/* ---- Phase 5: assistant ---- */
+.chat{display:grid;gap:10px;margin:16px 0}
+.msg{max-width:min(720px,92%)}
+.msg.user{justify-self:end}
+.msg.bot{justify-self:start}
+.who{font-size:.8rem;color:var(--muted);margin-bottom:2px}
+.bubble{white-space:pre-wrap;padding:10px 14px;border-radius:14px;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.06);text-align:start}
+.msg.user .bubble{background:var(--brand);color:#fff}
